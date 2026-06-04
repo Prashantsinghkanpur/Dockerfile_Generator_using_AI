@@ -1,359 +1,140 @@
-# DockerForge 🐳
+# DockerForge
 
-**AI-Powered Dockerfile Generator with Self-Verification**
+AI-powered Dockerfile generator with self-verification. DockerForge accepts a public GitHub repository URL, clones and analyzes the project, asks Gemini to generate a Dockerfile, builds the image, runs a container, and retries up to 3 times with the captured error when build or startup verification fails.
 
-DockerForge is an intelligent tool that analyzes any public GitHub repository and automatically generates a working Dockerfile. It uses Claude AI to create production-ready Dockerfiles and includes a built-in verification system that tests the generated Dockerfile by building and running the container.
+## Features
 
-## ✨ Features
-
-- 🤖 **AI-Powered Generation**: Uses Claude 3.5 Sonnet to generate context-aware Dockerfiles
-- 🔍 **Repository Analysis**: Automatically detects language, framework, dependencies, and entry points
-- 🔄 **Self-Healing**: Implements retry logic (max 3 attempts) that learns from build errors and fixes them
-- ✅ **Verification**: Builds and tests each generated Dockerfile to ensure it actually works
-- 🎯 **Production-Ready**: Generates secure, optimized Dockerfiles following best practices
-- 💻 **User-Friendly UI**: Modern React-based interface for easy interaction
-- 📦 **Fully Containerized**: The entire tool runs in Docker for consistency
+- Public GitHub repository input with optional branch selection
+- Repository scanning for language, framework, dependency files, entry point, ports, and run commands
+- Gemini-powered Dockerfile generation and repair
+- Docker build output capture
+- Container startup verification with HTTP probing when ports are exposed
+- Final Dockerfile, build logs, container logs, retry count, and verification status in the UI
 
 ## Architecture
 
-```
-┌─────────────────────────────────────────────────────────┐
-│                    DockerForge System                    │
-├─────────────────────────────────────────────────────────┤
-│                                                           │
-│  ┌─────────────────┐              ┌──────────────────┐  │
-│  │     Frontend    │              │    Backend API   │  │
-│  │    (React UI)   │◄────────────►│    (FastAPI)     │  │
-│  │   Port: 3000    │              │   Port: 8000     │  │
-│  └─────────────────┘              └──────────────────┘  │
-│                                            ▲              │
-│                                            │              │
-│                          ┌─────────────────┴──────────────┴─────────┐
-│                          │                                           │
-│                    ┌─────▼──────┐                              │
-│                    │ Repository  │                              │
-│                    │   Analyzer  │                              │
-│                    └─────┬──────┘                              │
-│                          │                                     │
-│                    ┌─────▼──────────────┐                      │
-│                    │ Claude API         │                      │
-│                    │ (Dockerfile Gen)   │                      │
-│                    └─────┬──────────────┘                      │
-│                          │                                     │
-│                    ┌─────▼──────────────┐                      │
-│                    │ Docker Executor    │                      │
-│                    │ • Build            │                      │
-│                    │ • Run & Verify     │                      │
-│                    │ • Error Analysis   │                      │
-│                    │ • Retry Logic      │                      │
-│                    └────────────────────┘                      │
-│                          │                                     │
-└──────────────────────────┼─────────────────────────────────────┘
-                           │
-                    ┌──────▼──────────┐
-                    │  Docker Daemon  │
-                    │  (Building &    │
-                    │   Running)      │
-                    └─────────────────┘
+```text
+React UI
+  |
+  | POST /generate
+  v
+FastAPI backend
+  |
+  +-- GitHandler clones the repository into temp storage
+  +-- RepositoryAnalyzer detects stack details and project structure
+  +-- DockerfileGenerator calls Gemini 2.5 Pro
+  +-- DockerHandler builds the image and starts a test container
+  +-- Retry loop sends build/startup errors back to Gemini, max 3 attempts
+  |
+  v
+Final Dockerfile and logs returned to the UI
 ```
 
-## 🏗️ Tech Stack
+DockerForge can run as separate frontend/backend services with Docker Compose, or as one combined image from the root `Dockerfile`.
 
-### Backend
-- **Framework**: FastAPI (Python 3.11)
-- **Purpose**: REST API for Dockerfile generation and orchestration
-- **Key Libraries**:
-  - `GitPython`: Repository cloning and management
-  - `anthropic`: Claude API integration for Dockerfile generation
-  - `docker`: Docker SDK for Python (building and running images)
-  - `pydantic`: Data validation and serialization
+## LLM Provider
 
-### Frontend
-- **Framework**: React 18 + Vite
-- **Purpose**: User interface for inputting GitHub URLs and displaying results
-- **Features**: Real-time feedback, syntax highlighting, copy/download functionality
+This project uses Google's Gemini API via the `google-genai` Python SDK.
 
-### AI/LLM Choice
-- **Provider**: Anthropic Claude 3.5 Sonnet
-- **Why Claude**:
-  1. **Superior Code Understanding**: Claude excels at understanding code syntax and patterns across multiple languages
-  2. **Error Analysis**: Excellent at analyzing Docker build errors and suggesting fixes contextually
-  3. **Best Practices**: Generates Dockerfiles following Docker best practices and security guidelines
-  4. **Context Window**: 200K token context allows analysis of large repositories
-  5. **Reasoning**: Strong reasoning capabilities for error diagnosis and recovery
-  6. **Reliability**: Consistent output quality for production use cases
+Gemini is used for codebase reasoning, Dockerfile generation, and error repair. The retry loop gives Gemini the failed Dockerfile plus the captured Docker build or container startup output so it can make targeted fixes on the next attempt.
 
-## 📦 Installation & Setup
+## Setup
 
 ### Prerequisites
-- Docker & Docker Compose (latest versions)
-- Anthropic API Key ([Get one here](https://console.anthropic.com))
-- Git
 
-### Quick Start
+- Docker Desktop or Docker Engine
+- Docker Compose
+- Gemini API key
 
-1. **Clone the Repository**
+Create a `.env` file:
+
 ```bash
-git clone https://github.com/yourusername/dockerforge.git
-cd dockerforge
+GEMINI_API_KEY=your_api_key_here
 ```
 
-2. **Set Environment Variables**
+### Run With Docker Compose
+
 ```bash
-# Create .env file
-echo "ANTHROPIC_API_KEY=your_api_key_here" > .env
+docker compose up --build
 ```
 
-3. **Build and Run with Docker Compose**
+Open:
+
+- Frontend: `http://localhost:3000`
+- Backend docs: `http://localhost:8000/docs`
+
+### Run As One Docker Image
+
+Build:
+
 ```bash
-docker-compose up --build
+docker build -t dockerforge .
 ```
 
-The application will be available at:
-- **Frontend**: http://localhost:3000
-- **Backend API**: http://localhost:8000
-- **API Docs**: http://localhost:8000/docs
+Run on Linux/macOS:
 
-### Running Without Docker Compose
+```bash
+docker run --rm -p 8000:8000 --env-file .env -v /var/run/docker.sock:/var/run/docker.sock dockerforge
+```
 
-#### Backend
+Run on Windows PowerShell with Docker Desktop:
+
+```powershell
+docker run --rm -p 8000:8000 --env-file .env -v //var/run/docker.sock:/var/run/docker.sock dockerforge
+```
+
+Open `http://localhost:8000`.
+
+## Local Development
+
+Backend:
+
 ```bash
 cd backend
 pip install -r requirements.txt
-export ANTHROPIC_API_KEY="your_api_key_here"
-python -m uvicorn app:app --host 0.0.0.0 --port 8000
+python -m uvicorn app:app --reload --host 0.0.0.0 --port 8000
 ```
 
-#### Frontend
+Frontend:
+
 ```bash
 cd frontend
 npm install
-REACT_APP_API_URL=http://localhost:8000 npm start
+npm run dev
 ```
 
-## 🚀 Usage
+Open `http://localhost:3000`.
 
-### Via Web UI
-1. Open http://localhost:3000 in your browser
-2. Enter a GitHub repository URL (e.g., `https://github.com/torvalds/linux`)
-3. Specify the branch (optional, defaults to `main`)
-4. Click "Generate Dockerfile"
-5. Wait for the AI to analyze, generate, build, and verify
+## API
 
-### Via API
+Generate and verify a Dockerfile:
+
 ```bash
 curl -X POST http://localhost:8000/generate \
   -H "Content-Type: application/json" \
-  -d '{
-    "repo_url": "https://github.com/user/repo",
-    "branch": "main"
-  }'
+  -d '{"repo_url":"https://github.com/user/repo","branch":"main"}'
 ```
 
-### Response Example
-```json
-{
-  "status": "success",
-  "dockerfile_content": "FROM python:3.11-slim\n...",
-  "error_message": null,
-  "retry_count": 0,
-  "build_output": "Successfully built dockerforge:test",
-  "container_verified": true,
-  "generation_time": 24.5
-}
-```
+Response includes:
 
-## 🔄 How It Works
+- `dockerfile_content`
+- `build_output`
+- `container_output`
+- `retry_count`
+- `container_verified`
+- `generation_time`
 
-### Step-by-Step Flow
+## Known Limitations
 
-1. **Repository Analysis**
-   - Clones the GitHub repository
-   - Scans file structure and code
-   - Detects language, framework, and dependencies
-   - Identifies entry points and configuration
+- Private repositories are not supported.
+- Repositories that need databases, queues, external credentials, or multiple services may require a `docker-compose.yml` after generation.
+- Container response probing only works when the generated image exposes or maps a port; otherwise DockerForge verifies that the container starts and remains running.
+- Very large repositories can be slow to clone and analyze.
+- Generated Dockerfiles should still be reviewed before production use.
 
-2. **Dockerfile Generation**
-   - Sends analysis to Claude API
-   - Claude generates optimized Dockerfile
-   - Dockerfile includes best practices for the detected language/framework
+## Submission Checklist
 
-3. **Docker Build**
-   - Writes generated Dockerfile to repository
-   - Executes `docker build`
-   - Captures build output and errors
-
-4. **Error Handling & Retry**
-   - If build fails:
-     - Claude analyzes the error message
-     - Generates a corrected Dockerfile
-     - Retries build (up to 3 attempts total)
-   - Each retry incorporates learnings from previous failures
-
-5. **Verification**
-   - Runs the built Docker image
-   - Verifies container starts successfully
-   - Captures container output
-
-6. **Result Display**
-   - Returns the final working Dockerfile
-   - Shows build logs and verification status
-   - Provides download/copy options
-
-## 📋 Supported Languages & Frameworks
-
-| Language   | Frameworks                              | Detection Method |
-|------------|----------------------------------------|-----------------|
-| Python     | FastAPI, Flask, Django                 | File extensions + imports |
-| JavaScript | Express, Next.js, React                | package.json, imports |
-| TypeScript | Next.js, Express, React                | tsconfig.json, imports |
-| Java       | Spring Boot, Spring                    | pom.xml, imports |
-| Go         | Gin, Standard lib                      | go.mod, imports |
-| Rust       | Actix, Rocket                          | Cargo.toml, imports |
-| .NET       | ASP.NET Core                           | .csproj files |
-| Ruby       | Rails, Sinatra                         | Gemfile, imports |
-| PHP        | Laravel, Symfony                       | composer.json, imports |
-
-## ⚠️ Known Limitations & Edge Cases
-
-### Current Limitations
-
-1. **Private Repositories**
-   - Cannot clone private repositories without authentication
-   - Workaround: Use public repositories or configure Git credentials
-
-2. **Large Repositories**
-   - Cloning very large repos may timeout (>500MB)
-   - Recommendation: Use `--depth 1` option (already implemented)
-
-3. **Complex Multi-Service Projects**
-   - Projects requiring multiple containers may only get one Dockerfile
-   - Workaround: Manually configure docker-compose.yml after generation
-
-4. **Monorepos**
-   - Detects the root language but may not handle multiple sub-projects optimally
-   - Recommendation: Run separately for each service
-
-5. **Build-Time Dependencies**
-   - May miss implicit system-level dependencies not declared in files
-   - Recommendation: Review generated Dockerfile for missing packages
-
-6. **Port Detection**
-   - Port detection from code is heuristic-based and may miss hardcoded ports
-   - Recommendation: Verify EXPOSE instruction in generated Dockerfile
-
-### Edge Cases Handled
-
-✅ Repositories without package files
-✅ Missing entry points
-✅ Non-standard project structures
-✅ Mixed language projects (detects primary language)
-✅ Docker build failures with retry/recovery
-✅ Network timeouts during Git clone
-✅ API rate limiting (exponential backoff recommended for production)
-
-## 🔧 Configuration
-
-### Environment Variables
-```bash
-# Required
-ANTHROPIC_API_KEY=sk-ant-xxxxx
-
-# Optional
-PYTHONUNBUFFERED=1
-DOCKER_HOST=unix:///var/run/docker.sock  # For Docker daemon connection
-```
-
-### Docker Compose Customization
-Edit `docker-compose.yml` to:
-- Change exposed ports
-- Add volumes for persistent data
-- Adjust resource limits
-- Configure logging
-
-## 🐛 Troubleshooting
-
-### Issue: Docker daemon not running
-```bash
-# Start Docker daemon
-# Linux: systemctl start docker
-# macOS: open -a Docker
-# Windows: Start Docker Desktop
-```
-
-### Issue: Permission denied for /var/run/docker.sock
-```bash
-# Add user to docker group
-sudo usermod -aG docker $USER
-# Restart Docker daemon
-sudo systemctl restart docker
-```
-
-### Issue: ANTHROPIC_API_KEY not recognized
-```bash
-# Set in .env file or export before running
-export ANTHROPIC_API_KEY="sk-ant-xxxxx"
-docker-compose up
-```
-
-### Issue: Build fails with "python: not found"
-- Ensure the base image you're using has the required runtime installed
-- Check if dockerfile-gen agent is providing correct base images for your language
-
-## 📊 Performance Metrics
-
-- Average generation time: 15-30 seconds
-- Retry success rate: ~85% (fixes most build errors)
-- Build verification success rate: ~90%
-- Supported repository size: Up to 500MB
-- Claude API response time: 2-5 seconds per request
-
-## 🚢 Production Deployment
-
-### AWS ECS
-```bash
-aws ecs create-task-definition \
-  --family dockerforge \
-  --container-definitions file://task-definition.json
-```
-
-### Kubernetes
-```bash
-kubectl apply -f k8s-deployment.yaml
-```
-
-### Self-Hosted Docker
-```bash
-docker-compose -f docker-compose.prod.yml up -d
-```
-
-## 🤝 Contributing
-
-Contributions welcome! Areas for enhancement:
-- Support for more languages/frameworks
-- Improved port detection algorithms
-- docker-compose.yml generation
-- GitHub integration for direct PRs
-- Multi-image Dockerfile generation
-
-## 📄 License
-
-MIT License - See LICENSE file for details
-
-## 🙏 Acknowledgments
-
-- Anthropic for Claude API
-- Docker for containerization platform
-- FastAPI for web framework
-- React for UI framework
-
-## 📞 Support
-
-- **Issues**: GitHub Issues
-- **Questions**: Discussions section
-- **Feedback**: Pull requests welcome
-
----
-
-**Built with ❤️ for developers who hate writing Dockerfiles**
-
+- Push this repository to GitHub.
+- Include the root `Dockerfile`, `backend/Dockerfile`, `frontend/Dockerfile`, and `docker-compose.yml`.
+- Record a 2-3 minute screen recording showing DockerForge running against the medium-level test repository.
+- Submit the GitHub repository link and video link.
